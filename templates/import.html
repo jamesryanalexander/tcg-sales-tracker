@@ -21,6 +21,28 @@
 </section>
 
 <section class="card-panel">
+  <h2>Import a TCGPlayer pull sheet CSV</h2>
+  <p>Pull sheets have real per-card product data (name, set, condition) and which order(s) each
+    card went into, but no price and no order date. This importer <strong>never creates new
+    orders</strong> &mdash; it only attaches real per-card line items to orders you've already
+    imported (matched by order number), replacing that order's placeholder line item. Import the
+    matching orders CSV first.</p>
+  <p>Since the pull sheet has no per-card price, when one order has several cards, this splits
+    that order's total sale price across them proportionally by quantity &mdash; an estimate
+    you'll want to correct with real per-card sale prices (and COGS) on the sale's edit page. Any
+    order number in the pull sheet that isn't already in your Sales list is reported, not guessed
+    at. Re-uploading the same pull sheet is safe &mdash; line items are matched by card SKU and
+    never duplicated.</p>
+  <form method="post" enctype="multipart/form-data" class="stacked">
+    <label>
+      Pull sheet CSV file
+      <input type="file" name="pull_sheet_file" accept=".csv,text/csv" required>
+    </label>
+    <button type="submit">Import</button>
+  </form>
+</section>
+
+<section class="card-panel">
   <h2>Recent imports</h2>
   {% if import_logs %}
   <div class="table-scroll">

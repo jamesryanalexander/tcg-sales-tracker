@@ -285,6 +285,15 @@ th {
   white-space: nowrap;
 }
 
+.badge-estimate {
+  color: var(--warning);
+  margin-left: 0.3rem;
+}
+
+.table-scroll input[type="number"] {
+  max-width: 6rem;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

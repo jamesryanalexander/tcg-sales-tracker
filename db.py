@@ -49,18 +49,21 @@ CREATE INDEX IF NOT EXISTS idx_expenses_date     ON expenses(expense_date);
 CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_id);
 
 CREATE TABLE IF NOT EXISTS orders (
-    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_number       TEXT,                        -- NULL allowed for manual entries
-    order_date         TEXT NOT NULL,                -- YYYY-MM-DD
-    channel            TEXT NOT NULL DEFAULT 'tcgplayer',
-    buyer_location     TEXT,
-    tracking_number    TEXT,
-    product_weight_oz  REAL,
-    value_of_products  REAL,                        -- buyer-paid product total excl. shipping
-    shipping_charged   REAL,                        -- buyer-paid shipping (revenue)
-    marketplace_fee    REAL,                        -- nullable; often absent from per-order CSV
-    postage_cost       REAL,                        -- nullable; what the seller actually paid
-    other_fees         REAL,
+    id                         INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_number               TEXT,                        -- NULL allowed for manual entries
+    order_date                 TEXT NOT NULL,                -- YYYY-MM-DD
+    channel                     TEXT NOT NULL DEFAULT 'tcgplayer',
+    buyer_location               TEXT,
+    tracking_number               TEXT,
+    product_weight_oz             REAL,
+    item_count                     INTEGER,                   -- from the CSV's "Item Count" column
+    value_of_products                REAL,                    -- buyer-paid product total excl. shipping
+    shipping_charged                  REAL,                   -- buyer-paid shipping (revenue)
+    marketplace_fee                    REAL,                  -- nullable; often absent from per-order CSV
+    marketplace_fee_estimated           INTEGER NOT NULL DEFAULT 0,  -- 1 = auto-computed, not from CSV/user
+    postage_cost                         REAL,                -- nullable; what the seller actually paid
+    insurance_cost                        REAL,               -- nullable; optional, only some shipments
+    other_fees                             REAL,
     status             TEXT NOT NULL DEFAULT 'manual'
                            CHECK (status IN ('manual', 'needs_review', 'reviewed')),
     source             TEXT NOT NULL DEFAULT 'manual'
@@ -88,6 +91,7 @@ CREATE TABLE IF NOT EXISTS sale_line_items (
     sale_price_total  REAL NOT NULL DEFAULT 0,      -- this line's share of buyer-paid product price
     cogs_total        REAL,                          -- user-entered; NULL until filled in review
     needs_review      INTEGER NOT NULL DEFAULT 0,    -- 1 = auto placeholder from import, not yet split
+    source_sku_id     TEXT,                          -- TCGPlayer SkuId; set only for pull-sheet imports
     notes             TEXT,
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL
@@ -103,9 +107,13 @@ CREATE TABLE IF NOT EXISTS settings (
 
 # Seeded via INSERT OR IGNORE keyed on name, so re-running is always safe and
 # a user's own custom categories (added via /settings) are never touched.
+# "Postage", "Marketplace Fees", and "Insurance" are special: reports.py folds
+# expenses tagged with these exact names into the matching per-order total
+# rather than counting them separately (see reports.pnl_for_year()).
 DEFAULT_EXPENSE_CATEGORIES = [
     "Shipping Supplies",
     "Postage",
+    "Insurance",
     "Marketplace Fees",
     "Software/Subscriptions",
     "Office/Home Office",
@@ -148,6 +156,43 @@ def seed_default_categories(db: sqlite3.Connection) -> None:
     db.commit()
 
 
+def seed_default_settings(db: sqlite3.Connection) -> None:
+    import fees  # local import: fees.py doesn't need db.py, avoids a cycle
+
+    db.execute(
+        "INSERT OR IGNORE INTO settings (key, value) VALUES ('seller_tier', ?)",
+        (fees.DEFAULT_SELLER_TIER,),
+    )
+    db.commit()
+
+
+def migrate_schema(db: sqlite3.Connection) -> None:
+    """Forward-only migrations for columns added after initial release.
+    CREATE TABLE IF NOT EXISTS doesn't touch an already-existing table, so
+    existing installs need this PRAGMA table_info() + ALTER TABLE dance --
+    same pattern as basic-land-tracker/app.py's init_db()."""
+    order_cols = {row[1] for row in db.execute("PRAGMA table_info(orders)").fetchall()}
+    if "insurance_cost" not in order_cols:
+        db.execute("ALTER TABLE orders ADD COLUMN insurance_cost REAL")
+    if "item_count" not in order_cols:
+        db.execute("ALTER TABLE orders ADD COLUMN item_count INTEGER")
+    if "marketplace_fee_estimated" not in order_cols:
+        db.execute("ALTER TABLE orders ADD COLUMN marketplace_fee_estimated INTEGER NOT NULL DEFAULT 0")
+
+    li_cols = {row[1] for row in db.execute("PRAGMA table_info(sale_line_items)").fetchall()}
+    if "source_sku_id" not in li_cols:
+        db.execute("ALTER TABLE sale_line_items ADD COLUMN source_sku_id TEXT")
+    db.commit()
+
+    # Must run after the ALTERs above: on a legacy DB, source_sku_id doesn't
+    # exist until the statement right above this one creates it.
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_line_items_order_sku "
+        "ON sale_line_items(order_id, source_sku_id) WHERE source_sku_id IS NOT NULL"
+    )
+    db.commit()
+
+
 def init_db() -> None:
     """Creates the schema if missing. Safe to call repeatedly -- see
     collection-tracker/db.py's init_db() for why this opens its own
@@ -159,4 +204,6 @@ def init_db() -> None:
         db.execute("PRAGMA journal_mode = WAL")
         db.executescript(SCHEMA)
         db.commit()
+        migrate_schema(db)
         seed_default_categories(db)
+        seed_default_settings(db)

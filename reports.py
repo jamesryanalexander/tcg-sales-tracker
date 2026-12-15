@@ -21,10 +21,11 @@ def pnl_for_year(db: sqlite3.Connection, year: Optional[int]) -> Dict[str, Any]:
 
     revenue        = card sale price (line items) + shipping charged to buyers
     cogs           = what you paid for the cards you sold
-    marketplace_fee = TCGPlayer's per-order fee + any 'Marketplace Fees' expenses
+    marketplace_fee = TCGPlayer's per-order fee (real or estimated) + any 'Marketplace Fees' expenses
     postage        = per-order postage you paid + any 'Postage' expenses
+    insurance      = per-order insurance you paid + any 'Insurance' expenses
     other_expenses = every other expense category, plus per-order 'other_fees'
-    net_profit     = revenue - cogs - marketplace_fee - postage - other_expenses
+    net_profit     = revenue - cogs - marketplace_fee - postage - insurance - other_expenses
     """
     year_clause_orders = "substr(order_date, 1, 4) = ?" if year else "1=1"
     year_clause_expenses = "substr(expense_date, 1, 4) = ?" if year else "1=1"
@@ -35,6 +36,7 @@ def pnl_for_year(db: sqlite3.Connection, year: Optional[int]) -> Dict[str, Any]:
         f"SELECT COALESCE(SUM(shipping_charged), 0) AS shipping_charged, "
         f"COALESCE(SUM(marketplace_fee), 0) AS marketplace_fee, "
         f"COALESCE(SUM(postage_cost), 0) AS postage_cost, "
+        f"COALESCE(SUM(insurance_cost), 0) AS insurance_cost, "
         f"COALESCE(SUM(other_fees), 0) AS other_fees, "
         f"COUNT(*) AS order_count "
         f"FROM orders WHERE {year_clause_orders}",
@@ -60,21 +62,25 @@ def pnl_for_year(db: sqlite3.Connection, year: Optional[int]) -> Dict[str, Any]:
 
     marketplace_fee_expenses = expense_by_category.pop("Marketplace Fees", 0.0)
     postage_expenses = expense_by_category.pop("Postage", 0.0)
+    insurance_expenses = expense_by_category.pop("Insurance", 0.0)
     other_expenses_total = sum(expense_by_category.values())
 
     revenue = line_item_totals["sale_price_total"] + order_totals["shipping_charged"]
     cogs = line_item_totals["cogs_total"]
     marketplace_fee = order_totals["marketplace_fee"] + marketplace_fee_expenses
     postage = order_totals["postage_cost"] + postage_expenses
+    insurance = order_totals["insurance_cost"] + insurance_expenses
     other_expenses = other_expenses_total + order_totals["other_fees"]
-    net_profit = revenue - cogs - marketplace_fee - postage - other_expenses
+    net_profit = revenue - cogs - marketplace_fee - postage - insurance - other_expenses
 
     return {
         "year": year,
         "revenue": revenue,
+        "shipping_charged": order_totals["shipping_charged"],
         "cogs": cogs,
         "marketplace_fee": marketplace_fee,
         "postage": postage,
+        "insurance": insurance,
         "other_expenses": other_expenses,
         "net_profit": net_profit,
         "order_count": order_totals["order_count"],

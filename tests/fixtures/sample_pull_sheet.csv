@@ -1,0 +1,7 @@
+Product Line,Product Name,Condition,Number,Set,Rarity,Quantity,Main Photo URL,Set Release Date,SkuId,Order Quantity
+"Magic","Lightning Bolt","Near Mint","161","Masters 25","C","1","","08/14/2015 00:00:00","SKU1","ORD1001:1"
+"Magic","Counterspell","Near Mint","55","Masters 25","U","3","","08/14/2015 00:00:00","SKU2","ORD1002:1 | ORD1003:2"
+"Magic","Island","Near Mint","301","Masters 25","L","3","","08/14/2015 00:00:00","SKU3","ORD1004:3"
+"Magic","Mountain","Near Mint","300","Masters 25","L","2","","08/14/2015 00:00:00","SKU4","ORD1004:2"
+"Magic","Phantom Card","Near Mint Foil","999","Masters 25","R","1","","08/14/2015 00:00:00","SKU5","ORD9999:1"
+Orders Contained in Pull Sheet:,ORD1001|ORD1002|ORD1003|ORD1004|ORD9999

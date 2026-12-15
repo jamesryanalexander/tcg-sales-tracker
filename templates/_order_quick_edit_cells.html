@@ -1,0 +1,33 @@
+{% macro quick_edit_form(o) %}
+<form id="qu-{{ o.id }}" method="post" action="{{ url_for('sale_quick_update', order_id=o.id) }}" class="inline-form"></form>
+{% endmacro %}
+
+{% macro order_quick_edit_cells(o) %}
+  <td>
+    <input type="number" step="0.01" name="shipping_charged" form="qu-{{ o.id }}"
+        value="{{ '%.2f'|format(o.shipping_charged) if o.shipping_charged is not none else '' }}">
+  </td>
+  <td>
+    <input type="number" step="0.01" name="marketplace_fee" form="qu-{{ o.id }}"
+        value="{{ '%.2f'|format(o.marketplace_fee) if o.marketplace_fee is not none else '' }}">
+    {% if o.marketplace_fee_estimated %}
+      <span class="mono badge-estimate" title="Auto-estimated from your seller tier -- edit to replace with the real number">est.</span>
+    {% endif %}
+  </td>
+  <td>
+    <input type="number" step="0.01" name="postage_cost" form="qu-{{ o.id }}"
+        value="{{ '%.2f'|format(o.postage_cost) if o.postage_cost is not none else '' }}">
+  </td>
+  <td>
+    <input type="number" step="0.01" name="insurance_cost" form="qu-{{ o.id }}"
+        value="{{ '%.2f'|format(o.insurance_cost) if o.insurance_cost is not none else '' }}">
+  </td>
+{% endmacro %}
+
+{% macro quick_edit_actions(o) %}
+  {{ quick_edit_form(o) }}
+  <button type="submit" form="qu-{{ o.id }}" class="ghost">Save</button>
+  <form method="post" action="{{ url_for('sale_estimate_fee', order_id=o.id) }}" class="inline-form">
+    <button type="submit" class="ghost" title="Recompute the fee from your seller tier">Estimate fee</button>
+  </form>
+{% endmacro %}

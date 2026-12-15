@@ -15,6 +15,7 @@ from werkzeug.utils import secure_filename
 
 import config
 import db as db_module
+import fees
 import importer
 import reports
 
@@ -107,6 +108,52 @@ def seed_fixture_command(path: str) -> None:
         )
 
 
+@app.cli.command("seed-pull-sheet-fixture")
+@click.argument("path", default=str(BASE_DIR / "tests" / "fixtures" / "sample_pull_sheet.csv"))
+def seed_pull_sheet_fixture_command(path: str) -> None:
+    """Loads a sample pull-sheet CSV through the same
+    importer.import_pull_sheet_csv() code path a real upload uses. Run
+    seed-fixture first -- the pull sheet only attaches to orders that
+    already exist."""
+    with app.app_context():
+        db_module.init_db()
+        db = db_module.get_db()
+        counts = importer.import_pull_sheet_csv(db, Path(path), Path(path).name)
+        print(
+            f"Seeded {counts['rows_seen']} rows: {counts['line_items_created']} line item(s) "
+            f"created, {counts['line_items_updated']} updated across "
+            f"{counts['orders_touched']} order(s)."
+        )
+        if counts["unmatched_order_numbers"]:
+            print(f"Unmatched order numbers: {', '.join(counts['unmatched_order_numbers'])}")
+
+
+@app.cli.command("estimate-missing-fees")
+def estimate_missing_fees_command() -> None:
+    """Back-fills marketplace_fee for already-imported orders where it's
+    still NULL, using the current seller tier. Run manually after
+    upgrading to this version -- new imports estimate automatically going
+    forward, but this never silently rewrites historical data on its own."""
+    with app.app_context():
+        db = db_module.get_db()
+        tier = fees.get_seller_tier(db)
+        rows = db.execute(
+            "SELECT id, value_of_products, shipping_charged FROM orders WHERE marketplace_fee IS NULL"
+        ).fetchall()
+        updated = 0
+        for row in rows:
+            estimate = fees.estimate_marketplace_fee(row["value_of_products"], row["shipping_charged"], tier)
+            if estimate is None:
+                continue
+            db.execute(
+                "UPDATE orders SET marketplace_fee=?, marketplace_fee_estimated=1, updated_at=? WHERE id=?",
+                (estimate, db_module.now_iso(), row["id"]),
+            )
+            updated += 1
+        db.commit()
+        print(f"Estimated marketplace fee for {updated} of {len(rows)} order(s) using tier {tier!r}.")
+
+
 # -----------------------------------------------------------------------------
 # Site-level auth gate (opt-in, off by default)
 # -----------------------------------------------------------------------------
@@ -179,6 +226,7 @@ def _order_from_form(form) -> dict:
         "shipping_charged": _float_or_none(form.get("shipping_charged", "")),
         "marketplace_fee": _float_or_none(form.get("marketplace_fee", "")),
         "postage_cost": _float_or_none(form.get("postage_cost", "")),
+        "insurance_cost": _float_or_none(form.get("insurance_cost", "")),
         "other_fees": _float_or_none(form.get("other_fees", "")),
         "notes": form.get("notes", "").strip() or None,
     }
@@ -343,12 +391,12 @@ def sale_new_form():
         cur = db.execute(
             "INSERT INTO orders ("
             "order_number, order_date, buyer_location, tracking_number, product_weight_oz, "
-            "value_of_products, shipping_charged, marketplace_fee, postage_cost, other_fees, "
-            "status, source, notes, created_at, updated_at"
+            "value_of_products, shipping_charged, marketplace_fee, postage_cost, insurance_cost, "
+            "other_fees, status, source, notes, created_at, updated_at"
             ") VALUES ("
             ":order_number, :order_date, :buyer_location, :tracking_number, :product_weight_oz, "
-            ":value_of_products, :shipping_charged, :marketplace_fee, :postage_cost, :other_fees, "
-            "'manual', 'manual', :notes, :created_at, :updated_at)",
+            ":value_of_products, :shipping_charged, :marketplace_fee, :postage_cost, :insurance_cost, "
+            ":other_fees, 'manual', 'manual', :notes, :created_at, :updated_at)",
             {**order, "created_at": now, "updated_at": now},
         )
         order_id = cur.lastrowid
@@ -376,7 +424,8 @@ def sale_edit_form(order_id: int):
             "buyer_location=:buyer_location, tracking_number=:tracking_number, "
             "product_weight_oz=:product_weight_oz, value_of_products=:value_of_products, "
             "shipping_charged=:shipping_charged, marketplace_fee=:marketplace_fee, "
-            "postage_cost=:postage_cost, other_fees=:other_fees, notes=:notes, "
+            "marketplace_fee_estimated=0, postage_cost=:postage_cost, "
+            "insurance_cost=:insurance_cost, other_fees=:other_fees, notes=:notes, "
             "updated_at=:updated_at WHERE id=:id",
             {**updated, "updated_at": now, "id": order_id},
         )
@@ -410,6 +459,69 @@ def sale_mark_reviewed(order_id: int):
     db.execute("UPDATE sale_line_items SET needs_review = 0 WHERE order_id = ?", (order_id,))
     db.commit()
     flash("Marked reviewed.", "success")
+    return redirect(request.referrer or url_for("sales_list"))
+
+
+@app.post("/sales/<int:order_id>/quick-update")
+def sale_quick_update(order_id: int):
+    """Lets shipping/fee/postage/insurance be edited right from the sales
+    list or dashboard, without opening the full sale edit page. Partial-field
+    semantics: a field is only touched if its key is present in the POST
+    body at all -- present-but-blank clears to NULL, absent leaves that
+    column untouched. Lets one endpoint serve both a full row (sales list)
+    and a slimmer one (dashboard)."""
+    db = db_module.get_db()
+    order = db.execute("SELECT id FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if order is None:
+        flash("Sale not found.", "error")
+        return redirect(url_for("sales_list"))
+
+    fields = ("shipping_charged", "marketplace_fee", "postage_cost", "insurance_cost")
+    updates = {f: _float_or_none(request.form[f]) for f in fields if f in request.form}
+    if not updates:
+        flash("Nothing to update.", "error")
+        return redirect(request.referrer or url_for("sales_list"))
+
+    if "marketplace_fee" in updates:
+        # A manual edit always wins over the auto-estimate -- it's the
+        # user's real number now, so stop badging it as an estimate.
+        updates["marketplace_fee_estimated"] = 0
+
+    updates["updated_at"] = db_module.now_iso()
+    set_clause = ", ".join(f"{col}=:{col}" for col in updates)
+    db.execute(f"UPDATE orders SET {set_clause} WHERE id=:id", {**updates, "id": order_id})
+    db.commit()
+    flash("Sale updated.", "success")
+    return redirect(request.referrer or url_for("sales_list"))
+
+
+@app.post("/sales/<int:order_id>/estimate-fee")
+def sale_estimate_fee(order_id: int):
+    """Recomputes marketplace_fee from this order's current
+    value_of_products/shipping_charged and the current seller tier,
+    overwriting whatever is there now. Only runs when explicitly clicked --
+    never automatic -- so it's safe to use after changing seller tier or
+    correcting value_of_products."""
+    db = db_module.get_db()
+    order = db.execute(
+        "SELECT id, value_of_products, shipping_charged FROM orders WHERE id = ?", (order_id,)
+    ).fetchone()
+    if order is None:
+        flash("Sale not found.", "error")
+        return redirect(url_for("sales_list"))
+
+    tier = fees.get_seller_tier(db)
+    estimate = fees.estimate_marketplace_fee(order["value_of_products"], order["shipping_charged"], tier)
+    if estimate is None:
+        flash("Could not estimate a fee -- unrecognized seller tier.", "error")
+        return redirect(request.referrer or url_for("sales_list"))
+
+    db.execute(
+        "UPDATE orders SET marketplace_fee=?, marketplace_fee_estimated=1, updated_at=? WHERE id=?",
+        (estimate, db_module.now_iso(), order_id),
+    )
+    db.commit()
+    flash(f"Estimated marketplace fee: ${estimate:.2f} ({tier}).", "success")
     return redirect(request.referrer or url_for("sales_list"))
 
 
@@ -539,6 +651,36 @@ def expense_delete(expense_id: int):
 def import_form():
     db = db_module.get_db()
     if request.method == "POST":
+        pull_sheet_upload = request.files.get("pull_sheet_file")
+        if pull_sheet_upload and pull_sheet_upload.filename:
+            upload_dir = config.UPLOAD_DIR
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            filename = secure_filename(pull_sheet_upload.filename)
+            path = upload_dir / filename
+            pull_sheet_upload.save(path)
+
+            try:
+                counts = importer.import_pull_sheet_csv(db, path, filename)
+            except Exception as exc:  # noqa: BLE001 -- surface to the user, never 500 on a bad export
+                flash(f"Pull sheet import failed: {exc}", "error")
+                return redirect(url_for("import_form"))
+
+            msg = (
+                f"Pull sheet: {counts['line_items_created']} line item(s) created, "
+                f"{counts['line_items_updated']} updated across {counts['orders_touched']} order(s)."
+            )
+            category = "success"
+            if counts["unmatched_order_numbers"]:
+                shown = ", ".join(counts["unmatched_order_numbers"][:10])
+                more = ", ..." if len(counts["unmatched_order_numbers"]) > 10 else ""
+                msg += (
+                    f" {len(counts['unmatched_order_numbers'])} order number(s) not found "
+                    f"(import the matching orders CSV first): {shown}{more}"
+                )
+                category = "warning"
+            flash(msg, category)
+            return redirect(url_for("sales_list", status="needs_review"))
+
         uploaded = request.files.get("orders_file")
         if not uploaded or uploaded.filename == "":
             flash("Choose a CSV file to upload.", "error")
@@ -595,7 +737,7 @@ def export_sales_csv():
     rows = db.execute(
         f"SELECT o.order_date, o.order_number, li.product_name, li.set_name, li.card_number, "
         f"li.quantity, li.sale_price_total, li.cogs_total, o.shipping_charged, o.marketplace_fee, "
-        f"o.postage_cost, o.other_fees, o.status "
+        f"o.postage_cost, o.insurance_cost, o.other_fees, o.status "
         f"FROM sale_line_items li JOIN orders o ON o.id = li.order_id "
         f"{year_clause} ORDER BY o.order_date, o.id",
         params,
@@ -603,7 +745,7 @@ def export_sales_csv():
     header = [
         "order_date", "order_number", "product_name", "set_name", "card_number", "quantity",
         "sale_price_total", "cogs_total", "shipping_charged", "marketplace_fee", "postage_cost",
-        "other_fees", "status",
+        "insurance_cost", "other_fees", "status",
     ]
     return _csv_response("sales.csv", header, [list(r) for r in rows])
 
@@ -631,9 +773,11 @@ def export_summary_csv():
     pnl = reports.pnl_for_year(db, year)
     rows = [
         ["Revenue (sales + shipping charged)", round(pnl["revenue"], 2)],
+        ["Shipping Charged (included in revenue above)", round(pnl["shipping_charged"], 2)],
         ["Cost of Goods Sold", round(pnl["cogs"], 2)],
         ["Marketplace Fees", round(pnl["marketplace_fee"], 2)],
         ["Postage", round(pnl["postage"], 2)],
+        ["Insurance", round(pnl["insurance"], 2)],
         ["Other Expenses", round(pnl["other_expenses"], 2)],
         ["Net Profit", round(pnl["net_profit"], 2)],
     ]
@@ -664,8 +808,24 @@ def settings():
     ).fetchall()
     import_logs = db.execute("SELECT * FROM import_log ORDER BY id DESC LIMIT 20").fetchall()
     return render_template(
-        "settings.html", categories=categories, import_logs=import_logs, auth_enabled=AUTH_ENABLED
+        "settings.html",
+        categories=categories,
+        import_logs=import_logs,
+        auth_enabled=AUTH_ENABLED,
+        seller_tiers=fees.SELLER_TIERS,
+        current_seller_tier=fees.get_seller_tier(db),
     )
+
+
+@app.post("/settings/seller-tier")
+def update_seller_tier():
+    db = db_module.get_db()
+    tier = request.form.get("seller_tier", "").strip()
+    if fees.set_seller_tier(db, tier):
+        flash(f"Seller tier set to {tier}. New imports will estimate fees at this rate.", "success")
+    else:
+        flash(f"Unknown seller tier '{tier}'.", "error")
+    return redirect(url_for("settings"))
 
 
 @app.post("/settings/categories/<int:category_id>/archive")

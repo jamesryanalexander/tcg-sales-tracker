@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, quick_edit_actions %}
 {% block title %}Sales &middot; TCG Sales Tracker{% endblock %}
 {% block content %}
 
@@ -37,7 +38,7 @@
     <table>
       <thead>
         <tr>
-          <th>Date</th><th>Order #</th><th>Shipping charged</th><th>Fee</th><th>Postage</th>
+          <th>Date</th><th>Order #</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th>
           <th>Status</th><th>Source</th><th></th>
         </tr>
       </thead>
@@ -46,12 +47,11 @@
         <tr>
           <td class="mono">{{ o.order_date }}</td>
           <td>{{ o.order_number or '—' }}</td>
-          <td>{{ '$%.2f'|format(o.shipping_charged) if o.shipping_charged is not none else '—' }}</td>
-          <td>{{ '$%.2f'|format(o.marketplace_fee) if o.marketplace_fee is not none else '—' }}</td>
-          <td>{{ '$%.2f'|format(o.postage_cost) if o.postage_cost is not none else '—' }}</td>
+          {{ order_quick_edit_cells(o) }}
           <td><span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span></td>
           <td>{{ o.source }}</td>
           <td class="row-actions">
+            {{ quick_edit_actions(o) }}
             <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>
             {% if o.status != 'reviewed' %}
             <form method="post" action="{{ url_for('sale_mark_reviewed', order_id=o.id) }}" class="inline-form">

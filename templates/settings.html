@@ -4,11 +4,30 @@
 
 <div class="settings-grid">
   <section class="card-panel">
+    <h2>TCGPlayer seller tier</h2>
+    <p>Used to estimate marketplace fees on orders whose CSV export doesn't include them --
+      TCGPlayer's shipping export never does. The estimate is always visibly marked
+      <span class="mono badge-estimate">est.</span> and editable per-order (or correctable with
+      your real statement numbers from the sales list/dashboard) for tax purposes.</p>
+    <form method="post" action="{{ url_for('update_seller_tier') }}" class="stacked">
+      <label>
+        Seller tier
+        <select name="seller_tier">
+          {% for tier in seller_tiers %}
+            <option value="{{ tier }}" {% if tier == current_seller_tier %}selected{% endif %}>{{ tier }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit">Save tier</button>
+    </form>
+  </section>
+
+  <section class="card-panel">
     <h2>Expense categories</h2>
     <p>Used to tag general expenses (supplies, postage, subscriptions, etc.) for the P&amp;L
-      report. <code>Marketplace Fees</code> and <code>Postage</code> are special: expenses
-      tagged with those names are added to the per-order fee/postage totals on the dashboard,
-      rather than counted separately.</p>
+      report. <code>Marketplace Fees</code>, <code>Postage</code>, and <code>Insurance</code> are
+      special: expenses tagged with those names are added to the matching per-order totals on the
+      dashboard, rather than counted separately.</p>
     <table>
       <thead><tr><th>Name</th><th></th></tr></thead>
       <tbody>
@@ -46,12 +65,13 @@
     <div class="table-scroll">
       <table>
         <thead>
-          <tr><th>When</th><th>File</th><th>Created</th><th>Dupes</th><th>Review</th></tr>
+          <tr><th>When</th><th>Type</th><th>File</th><th>Created</th><th>Dupes</th><th>Review</th></tr>
         </thead>
         <tbody>
           {% for log in import_logs %}
           <tr>
             <td class="mono">{{ log.created_at }}</td>
+            <td>{{ log.import_type }}</td>
             <td class="path-cell">{{ log.filename }}</td>
             <td>{{ log.orders_created }}</td>
             <td>{{ log.orders_skipped_duplicate }}</td>

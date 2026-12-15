@@ -27,11 +27,21 @@ color to tell them apart.
   sale right now, as opposed to what's already sold) is an intentional phase 2 -- see "Future
   work" below.
 
-TCGPlayer's exact export columns vary and per-order marketplace fees often aren't included at
-all (they usually show up only in a separate seller payout/statement report). The importer is
-tolerant of this: whatever column it can't find is left blank and that order is flagged
-**needs review** so you can fill in the gap by hand on the sale's edit page. Re-uploading the
-same export is always safe -- orders are matched and deduplicated by order number.
+TCGPlayer's exact export columns vary and per-order marketplace fees are never included at all
+(they only show up in a separate seller payout/statement report, if at all). The importer is
+tolerant of column-name variance: whatever it can't find is left blank. Since marketplace fees
+are *never* in the export, missing fees are instead auto-**estimated** from your seller tier
+(set in Settings) using TCGPlayer's published fee schedule -- shown with an "est." badge and
+editable anywhere. Postage and insurance are never in TCGPlayer's export either (they're your
+own cost, not theirs to report) and aren't estimated -- an order missing either is flagged
+**needs review**, with inline edit fields right on the Sales list and Dashboard so filling them
+in doesn't require opening the full sale page. Re-uploading the same export is always safe --
+orders are matched and deduplicated by order number.
+
+There's also a second importer for TCGPlayer's **pull sheet** export, which has real per-card
+product data (name, set, condition) and which order(s) each card went into, but no price. It
+attaches real per-card line items to orders you've already imported via the orders CSV above
+(matched by order number -- it never creates new orders, since pull sheets have no order date).
 
 ## Local dev
 
@@ -52,12 +62,20 @@ flask --app app seed-fixture
 
 Loads `tests/fixtures/sample_orders_export.csv` through the same importer a real upload uses.
 See `tests/fixtures/sample_orders_export.README.md` for the expected counts and a
-hand-calculated profit/loss total to sanity-check the dashboard against.
+hand-calculated profit/loss total to sanity-check the dashboard against. Follow it with
+`flask --app app seed-pull-sheet-fixture` to also see the pull-sheet importer attach real
+per-card line items (see `tests/fixtures/sample_pull_sheet.README.md`).
 
 ## CLI commands
 
 - `flask --app app init-db` -- create the SQLite schema and seed default expense categories.
 - `flask --app app seed-fixture [path]` -- import a sample (or real) orders CSV.
+- `flask --app app seed-pull-sheet-fixture [path]` -- import a sample (or real) pull sheet CSV;
+  run `seed-fixture` first, since this only attaches to orders that already exist.
+- `flask --app app estimate-missing-fees` -- one-time backfill: estimates `marketplace_fee` for
+  any already-imported order where it's still blank, using your current seller tier. New
+  imports estimate automatically going forward; this is only needed for orders imported before
+  fee estimation existed.
 - `flask --app app hash-password '<password>'` -- generate a hash for `AUTH_PASSWORD_HASH`.
   Prints two forms: a raw hash for local dev, and a `$$`-escaped form for `.env` -- use the
   escaped one for Docker (see the comment in `.env.example` for why; Compose otherwise
