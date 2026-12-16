@@ -43,6 +43,14 @@ product data (name, set, condition) and which order(s) each card went into, but 
 attaches real per-card line items to orders you've already imported via the orders CSV above
 (matched by order number -- it never creates new orders, since pull sheets have no order date).
 
+**Orders CSV column names vary by which TCGPlayer export you use** -- both the Seller Portal's
+"Export Shipping" CSV and its "Order List" CSV work (different column names, different date
+formats; the importer's tolerant matching handles both under one roof). If TCGPlayer's "Order
+List" export is the one you're using, it also includes order status: any order whose status
+contains "cancel" or "refund" is still imported (visible in Sales, tagged with an **Excluded**
+badge) but never counted in the dashboard/P&L totals -- toggle this manually on any sale too
+(e.g. a refund discovered later) via its edit page.
+
 ## Local dev
 
 ```bash

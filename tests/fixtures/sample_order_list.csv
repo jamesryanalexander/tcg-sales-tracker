@@ -1,0 +1,5 @@
+Order #,Buyer Name,Order Date,Status,Shipping Type,Product Amt,Shipping Amt,Total Amt,Buyer Paid,Carrier Information
+"ORD3001","Alice Buyer","Monday, 05 January 2026","Completed - Paid","Standard","20.00","4.00","24.00","True",""
+"ORD3002","Bob Buyer","Tuesday, 06 January 2026","Shipped - In Transit","Standard","15.00","0.00","15.00","True",""
+"ORD3003","Carol Buyer","Wednesday, 07 January 2026","Canceled","Standard","50.00","5.00","55.00","True",""
+"ORD3001","Alice Buyer","Monday, 05 January 2026","Completed - Paid","Standard","20.00","4.00","24.00","True",""

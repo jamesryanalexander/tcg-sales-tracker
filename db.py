@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS orders (
     postage_cost                         REAL,                -- nullable; what the seller actually paid
     insurance_cost                        REAL,               -- nullable; optional, only some shipments
     other_fees                             REAL,
+    fulfillment_status TEXT,              -- raw status text from the CSV, e.g. "Canceled"
+    excluded_from_pnl  INTEGER NOT NULL DEFAULT 0,  -- 1 = don't count in P&L (cancelled/refunded)
     status             TEXT NOT NULL DEFAULT 'manual'
                            CHECK (status IN ('manual', 'needs_review', 'reviewed')),
     source             TEXT NOT NULL DEFAULT 'manual'
@@ -178,6 +180,10 @@ def migrate_schema(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE orders ADD COLUMN item_count INTEGER")
     if "marketplace_fee_estimated" not in order_cols:
         db.execute("ALTER TABLE orders ADD COLUMN marketplace_fee_estimated INTEGER NOT NULL DEFAULT 0")
+    if "fulfillment_status" not in order_cols:
+        db.execute("ALTER TABLE orders ADD COLUMN fulfillment_status TEXT")
+    if "excluded_from_pnl" not in order_cols:
+        db.execute("ALTER TABLE orders ADD COLUMN excluded_from_pnl INTEGER NOT NULL DEFAULT 0")
 
     li_cols = {row[1] for row in db.execute("PRAGMA table_info(sale_line_items)").fetchall()}
     if "source_sku_id" not in li_cols:

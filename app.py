@@ -228,6 +228,8 @@ def _order_from_form(form) -> dict:
         "postage_cost": _float_or_none(form.get("postage_cost", "")),
         "insurance_cost": _float_or_none(form.get("insurance_cost", "")),
         "other_fees": _float_or_none(form.get("other_fees", "")),
+        "fulfillment_status": form.get("fulfillment_status", "").strip() or None,
+        "excluded_from_pnl": 1 if form.get("excluded_from_pnl") == "on" else 0,
         "notes": form.get("notes", "").strip() or None,
     }
 
@@ -355,6 +357,8 @@ def sales_list():
     if status in ("manual", "needs_review", "reviewed"):
         clauses.append("status = ?")
         params.append(status)
+    elif status == "excluded":
+        clauses.append("excluded_from_pnl = 1")
     if q:
         clauses.append(
             "(order_number LIKE ? OR id IN (SELECT order_id FROM sale_line_items WHERE product_name LIKE ?))"
@@ -392,11 +396,13 @@ def sale_new_form():
             "INSERT INTO orders ("
             "order_number, order_date, buyer_location, tracking_number, product_weight_oz, "
             "value_of_products, shipping_charged, marketplace_fee, postage_cost, insurance_cost, "
-            "other_fees, status, source, notes, created_at, updated_at"
+            "other_fees, fulfillment_status, excluded_from_pnl, status, source, notes, "
+            "created_at, updated_at"
             ") VALUES ("
             ":order_number, :order_date, :buyer_location, :tracking_number, :product_weight_oz, "
             ":value_of_products, :shipping_charged, :marketplace_fee, :postage_cost, :insurance_cost, "
-            ":other_fees, 'manual', 'manual', :notes, :created_at, :updated_at)",
+            ":other_fees, :fulfillment_status, :excluded_from_pnl, 'manual', 'manual', :notes, "
+            ":created_at, :updated_at)",
             {**order, "created_at": now, "updated_at": now},
         )
         order_id = cur.lastrowid
@@ -425,8 +431,9 @@ def sale_edit_form(order_id: int):
             "product_weight_oz=:product_weight_oz, value_of_products=:value_of_products, "
             "shipping_charged=:shipping_charged, marketplace_fee=:marketplace_fee, "
             "marketplace_fee_estimated=0, postage_cost=:postage_cost, "
-            "insurance_cost=:insurance_cost, other_fees=:other_fees, notes=:notes, "
-            "updated_at=:updated_at WHERE id=:id",
+            "insurance_cost=:insurance_cost, other_fees=:other_fees, "
+            "fulfillment_status=:fulfillment_status, excluded_from_pnl=:excluded_from_pnl, "
+            "notes=:notes, updated_at=:updated_at WHERE id=:id",
             {**updated, "updated_at": now, "id": order_id},
         )
         _sync_line_items(db, order_id)
@@ -737,7 +744,8 @@ def export_sales_csv():
     rows = db.execute(
         f"SELECT o.order_date, o.order_number, li.product_name, li.set_name, li.card_number, "
         f"li.quantity, li.sale_price_total, li.cogs_total, o.shipping_charged, o.marketplace_fee, "
-        f"o.postage_cost, o.insurance_cost, o.other_fees, o.status "
+        f"o.postage_cost, o.insurance_cost, o.other_fees, o.status, o.fulfillment_status, "
+        f"o.excluded_from_pnl "
         f"FROM sale_line_items li JOIN orders o ON o.id = li.order_id "
         f"{year_clause} ORDER BY o.order_date, o.id",
         params,
@@ -745,7 +753,7 @@ def export_sales_csv():
     header = [
         "order_date", "order_number", "product_name", "set_name", "card_number", "quantity",
         "sale_price_total", "cogs_total", "shipping_charged", "marketplace_fee", "postage_cost",
-        "insurance_cost", "other_fees", "status",
+        "insurance_cost", "other_fees", "status", "fulfillment_status", "excluded_from_pnl",
     ]
     return _csv_response("sales.csv", header, [list(r) for r in rows])
 

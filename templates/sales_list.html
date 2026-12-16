@@ -25,6 +25,7 @@
         <option value="needs_review" {% if status == 'needs_review' %}selected{% endif %}>Needs review</option>
         <option value="manual" {% if status == 'manual' %}selected{% endif %}>Manual</option>
         <option value="reviewed" {% if status == 'reviewed' %}selected{% endif %}>Reviewed</option>
+        <option value="excluded" {% if status == 'excluded' %}selected{% endif %}>Excluded (cancelled/refunded)</option>
       </select>
     </label>
     <button type="submit">Filter</button>
@@ -48,7 +49,12 @@
           <td class="mono">{{ o.order_date }}</td>
           <td>{{ o.order_number or '—' }}</td>
           {{ order_quick_edit_cells(o) }}
-          <td><span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span></td>
+          <td>
+            <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
+            {% if o.excluded_from_pnl %}
+              <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
+            {% endif %}
+          </td>
           <td>{{ o.source }}</td>
           <td class="row-actions">
             {{ quick_edit_actions(o) }}

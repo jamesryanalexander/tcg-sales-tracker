@@ -56,7 +56,10 @@ def _int_or_none(value: str) -> Optional[int]:
     return int(match.group(0)) if match else None
 
 
-_DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%Y/%m/%d", "%b %d, %Y", "%B %d, %Y")
+_DATE_FORMATS = (
+    "%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%Y/%m/%d", "%b %d, %Y", "%B %d, %Y",
+    "%A, %d %B %Y", "%a, %d %B %Y",  # "Friday, 04 December 2026" (OrderList export)
+)
 
 
 def _date_or_none(value: str) -> Optional[str]:
@@ -75,17 +78,18 @@ def _date_or_none(value: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
-# Canonical field -> candidate normalized headers. TCGPlayer's "Export
-# Shipping" CSV columns aren't fully confirmed, so this list is deliberately
-# generous; any field that doesn't match stays None rather than failing the
-# import, and the order is flagged needs_review instead (see upsert_order()).
+# Canonical field -> candidate normalized headers. TCGPlayer has at least
+# three export shapes we've seen in the wild ("Export Shipping", "Order
+# List", pull sheets handled separately below), each with its own column
+# names for the same data, so this list is deliberately generous; any field
+# that doesn't match stays None rather than failing the import, and the
+# order is flagged needs_review instead (see upsert_order()).
 #
-# "order" and "shipping_fee_paid" (both confirmed against a real TCGPlayer
-# export) matter the most here: normalize_header("Order #") -> "order" (the
-# trailing "_" from "#" gets stripped), and TCGPlayer's actual buyer-shipping
-# column is titled "Shipping Fee Paid" -> "shipping_fee_paid", not
-# "Shipping Fee Charged" as originally guessed. Missing either of these was
-# why order numbers and shipping-charged weren't importing.
+# "order" (normalize_header("Order #") -> "order", the trailing "_" from "#"
+# gets stripped) and "shipping_fee_paid" fixed order-number/shipping-charged
+# for the "Export Shipping" CSV. "product_amt"/"shipping_amt" do the same
+# for the "Order List" CSV, which uses entirely different column names for
+# the same two values.
 ORDER_COLUMN_CANDIDATES: Dict[str, Tuple[str, ...]] = {
     "order_number":       ("order_number", "order", "order__", "order_id", "order_no"),
     "order_date":         ("order_date", "date", "order_placed_date", "date_of_purchase"),
@@ -94,11 +98,11 @@ ORDER_COLUMN_CANDIDATES: Dict[str, Tuple[str, ...]] = {
     "item_count":         ("item_count",),
     "value_of_products":  (
         "value_of_products", "value_of_product", "product_value", "subtotal",
-        "total_price_of_products", "total_product_value",
+        "total_price_of_products", "total_product_value", "product_amt",
     ),
     "shipping_charged":   (
         "shipping_charged", "shipping_fee_charged", "shipping_fee_paid",
-        "buyer_shipping", "shipping", "shipping_price_charged",
+        "buyer_shipping", "shipping", "shipping_price_charged", "shipping_amt",
     ),
     "marketplace_fee":    ("marketplace_fee", "fees", "tcgplayer_fee", "commission", "selling_fees"),
     "postage_cost":       ("postage_cost", "postage", "shipping_cost", "shipping_label_cost"),
@@ -106,7 +110,19 @@ ORDER_COLUMN_CANDIDATES: Dict[str, Tuple[str, ...]] = {
         "insurance_cost", "insurance", "insurance_fee", "insurance_paid", "shipping_insurance",
     ),
     "buyer_location":     ("ship_to_address_state", "buyer_location", "ship_to_state", "state"),
+    "raw_status":         ("status", "order_status"),
 }
+
+# Substring match, not exact -- covers "Canceled"/"Cancelled"/"Refunded"/
+# "Return - Refunded"/etc. without needing to enumerate every status string
+# TCGPlayer might ever emit. An order matching this is still imported (for
+# audit visibility) but excluded from P&L -- see upsert_order().
+_EXCLUDED_FULFILLMENT_KEYWORDS = ("cancel", "refund")
+
+
+def _is_excluded_fulfillment_status(value: Optional[str]) -> bool:
+    value = (value or "").lower()
+    return any(kw in value for kw in _EXCLUDED_FULFILLMENT_KEYWORDS)
 
 
 def map_order_row(row: Dict[str, str]) -> Dict[str, Any]:
@@ -117,6 +133,7 @@ def map_order_row(row: Dict[str, str]) -> Dict[str, Any]:
     def field(name: str) -> str:
         return first_present(row, *ORDER_COLUMN_CANDIDATES[name])
 
+    raw_status = field("raw_status")
     return {
         "order_number": field("order_number") or None,
         "order_date": _date_or_none(field("order_date")) or db_module.now_iso()[:10],
@@ -129,6 +146,8 @@ def map_order_row(row: Dict[str, str]) -> Dict[str, Any]:
         "postage_cost": _money_or_none(field("postage_cost")),
         "insurance_cost": _money_or_none(field("insurance_cost")),
         "buyer_location": field("buyer_location") or None,
+        "fulfillment_status": raw_status or None,
+        "excluded_from_pnl": 1 if _is_excluded_fulfillment_status(raw_status) else 0,
     }
 
 
@@ -168,10 +187,15 @@ def upsert_order(
 
     # insurance_cost is intentionally excluded here -- it's optional and
     # often legitimately absent (many shipments don't need it).
-    needs_review = any(
-        order.get(f) is None for f in ("marketplace_fee", "postage_cost", "shipping_charged")
-    )
-    status = "needs_review" if needs_review else "manual"
+    if order.get("excluded_from_pnl"):
+        # Nothing to reconcile on a cancelled/refunded order -- don't clutter
+        # the needs_review queue with one just because it has no postage/fee.
+        status = "manual"
+    else:
+        needs_review = any(
+            order.get(f) is None for f in ("marketplace_fee", "postage_cost", "shipping_charged")
+        )
+        status = "needs_review" if needs_review else "manual"
 
     if order.get("order_number"):
         existing = db.execute(
@@ -184,13 +208,13 @@ def upsert_order(
         "INSERT INTO orders ("
         "order_number, order_date, buyer_location, tracking_number, product_weight_oz, "
         "item_count, value_of_products, shipping_charged, marketplace_fee, "
-        "marketplace_fee_estimated, postage_cost, insurance_cost, status, "
-        "source, import_log_id, created_at, updated_at"
+        "marketplace_fee_estimated, postage_cost, insurance_cost, fulfillment_status, "
+        "excluded_from_pnl, status, source, import_log_id, created_at, updated_at"
         ") VALUES ("
         ":order_number, :order_date, :buyer_location, :tracking_number, :product_weight_oz, "
         ":item_count, :value_of_products, :shipping_charged, :marketplace_fee, "
-        ":marketplace_fee_estimated, :postage_cost, :insurance_cost, :status, "
-        "'csv_import', :import_log_id, :created_at, :updated_at"
+        ":marketplace_fee_estimated, :postage_cost, :insurance_cost, :fulfillment_status, "
+        ":excluded_from_pnl, :status, 'csv_import', :import_log_id, :created_at, :updated_at"
         ")",
         {
             **order,

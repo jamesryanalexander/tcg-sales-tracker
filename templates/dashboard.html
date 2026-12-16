@@ -55,7 +55,12 @@
           <td class="mono">{{ o.order_date }}</td>
           <td>{{ o.order_number or '—' }}</td>
           {{ order_quick_edit_cells(o) }}
-          <td><span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span></td>
+          <td>
+            <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
+            {% if o.excluded_from_pnl %}
+              <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
+            {% endif %}
+          </td>
           <td class="row-actions">
             {{ quick_edit_actions(o) }}
             <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>

@@ -39,7 +39,7 @@ def pnl_for_year(db: sqlite3.Connection, year: Optional[int]) -> Dict[str, Any]:
         f"COALESCE(SUM(insurance_cost), 0) AS insurance_cost, "
         f"COALESCE(SUM(other_fees), 0) AS other_fees, "
         f"COUNT(*) AS order_count "
-        f"FROM orders WHERE {year_clause_orders}",
+        f"FROM orders WHERE {year_clause_orders} AND excluded_from_pnl = 0",
         order_params,
     ).fetchone()
 
@@ -48,7 +48,8 @@ def pnl_for_year(db: sqlite3.Connection, year: Optional[int]) -> Dict[str, Any]:
         f"COALESCE(SUM(li.cogs_total), 0) AS cogs_total, "
         f"SUM(CASE WHEN li.needs_review = 1 THEN 1 ELSE 0 END) AS lines_needing_review "
         f"FROM sale_line_items li JOIN orders o ON o.id = li.order_id "
-        f"WHERE {year_clause_orders.replace('order_date', 'o.order_date') if year else '1=1'}",
+        f"WHERE {year_clause_orders.replace('order_date', 'o.order_date') if year else '1=1'} "
+        f"AND o.excluded_from_pnl = 0",
         order_params,
     ).fetchone()
 
