@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, quick_edit_actions, order_total_cell %}
+{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, order_total_cell, estimate_fee_action %}
 {% block title %}Dashboard &middot; TCG Sales Tracker{% endblock %}
 {% block content %}
 
@@ -44,33 +44,38 @@
 <section class="card-panel">
   <h2>Recent sales</h2>
   {% if recent_orders %}
-  <div class="table-scroll">
-    <table>
-      <thead>
-        <tr><th>Date</th><th>Order #</th><th>Total</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th><th>Status</th><th></th></tr>
-      </thead>
-      <tbody>
-        {% for o in recent_orders %}
-        <tr>
-          <td class="mono">{{ o.order_date }}</td>
-          <td>{{ o.order_number or '—' }}</td>
-          {{ order_total_cell(o) }}
-          {{ order_quick_edit_cells(o) }}
-          <td>
-            <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
-            {% if o.excluded_from_pnl %}
-              <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
-            {% endif %}
-          </td>
-          <td class="row-actions">
-            {{ quick_edit_actions(o) }}
-            <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <form method="post" action="{{ url_for('sale_bulk_quick_update') }}">
+    <div class="bulk-save-bar">
+      <button type="submit">Save all changes</button>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Order #</th><th>Total</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th><th>Status</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for o in recent_orders %}
+          <tr>
+            <td class="mono">{{ o.order_date }}</td>
+            <td>{{ o.order_number or '—' }}</td>
+            {{ order_total_cell(o) }}
+            {{ order_quick_edit_cells(o) }}
+            <td>
+              <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
+              {% if o.excluded_from_pnl %}
+                <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
+              {% endif %}
+            </td>
+            <td class="row-actions">
+              {{ estimate_fee_action(o) }}
+              <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
   {% else %}
   <p class="empty-state">No sales yet. <a href="{{ url_for('import_form') }}">Import a TCGPlayer orders CSV</a>
     or <a href="{{ url_for('sale_new_form') }}">add one manually</a>.</p>

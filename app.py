@@ -504,6 +504,62 @@ def sale_quick_update(order_id: int):
     return redirect(request.referrer or url_for("sales_list"))
 
 
+@app.post("/sales/bulk-quick-update")
+def sale_bulk_quick_update():
+    """The 'Save all changes' button on the Sales list / Dashboard: the
+    whole visible table is one <form>, with each row contributing a hidden
+    order_id plus its own shipping_charged/marketplace_fee/postage_cost/
+    insurance_cost -- read back here as parallel lists (request.form.getlist,
+    same convention as sale_form.html's line-item reconciliation) and
+    applied in one pass.
+
+    Every row's 4 fields are always present (they're always rendered,
+    pre-filled with the current value), so unlike the single-row
+    quick-update route above, "present in the form" can't be used to detect
+    which rows the user actually touched -- resubmitting an unedited row's
+    current values back is harmless (it's a no-op write), but naively
+    clearing marketplace_fee_estimated for every row just because the field
+    was submitted would wrongly strip the "est." badge off every untouched
+    row. So the UPDATE only clears the estimated flag when the submitted
+    fee genuinely differs from what's already stored, via SQLite's
+    NULL-safe `IS` comparison -- correct whether the old/new value is a
+    number or NULL."""
+    db = db_module.get_db()
+    order_ids = request.form.getlist("order_id")
+    shipping = request.form.getlist("shipping_charged")
+    marketplace_fee = request.form.getlist("marketplace_fee")
+    postage = request.form.getlist("postage_cost")
+    insurance = request.form.getlist("insurance_cost")
+    now = db_module.now_iso()
+
+    updated = 0
+    for i, raw_id in enumerate(order_ids):
+        if not raw_id.isdigit():
+            continue
+        db.execute(
+            "UPDATE orders SET "
+            "shipping_charged=:shipping_charged, "
+            "marketplace_fee=:marketplace_fee, "
+            "marketplace_fee_estimated=CASE WHEN marketplace_fee IS :marketplace_fee "
+            "THEN marketplace_fee_estimated ELSE 0 END, "
+            "postage_cost=:postage_cost, insurance_cost=:insurance_cost, updated_at=:updated_at "
+            "WHERE id=:id",
+            {
+                "shipping_charged": _float_or_none(shipping[i]) if i < len(shipping) else None,
+                "marketplace_fee": _float_or_none(marketplace_fee[i]) if i < len(marketplace_fee) else None,
+                "postage_cost": _float_or_none(postage[i]) if i < len(postage) else None,
+                "insurance_cost": _float_or_none(insurance[i]) if i < len(insurance) else None,
+                "updated_at": now,
+                "id": int(raw_id),
+            },
+        )
+        updated += 1
+
+    db.commit()
+    flash(f"Saved changes for {updated} order(s).", "success")
+    return redirect(request.referrer or url_for("sales_list"))
+
+
 @app.post("/sales/<int:order_id>/estimate-fee")
 def sale_estimate_fee(order_id: int):
     """Recomputes marketplace_fee from this order's current

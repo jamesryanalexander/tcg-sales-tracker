@@ -36,7 +36,9 @@ editable anywhere. Postage and insurance are never in TCGPlayer's export either 
 own cost, not theirs to report) and aren't estimated -- an order missing either is flagged
 **needs review**, with inline edit fields right on the Sales list and Dashboard so filling them
 in doesn't require opening the full sale page. Each order's Total (price + shipping, what the
-buyer actually paid) is also shown there, alongside the fee/postage/insurance breakdown.
+buyer actually paid) is also shown there, alongside the fee/postage/insurance breakdown. The
+whole table is one form -- edit as many rows as you like, then click **Save all changes** once
+(at the top or bottom of the table) to save everything together, instead of saving row by row.
 
 Re-uploading the same export is always safe -- orders are matched and deduplicated by order
 number, and **re-importing never touches an order's price, shipping, fee, postage, insurance,

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, quick_edit_actions, order_total_cell %}
+{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, order_total_cell, estimate_fee_action, mark_reviewed_action %}
 {% block title %}Sales &middot; TCG Sales Tracker{% endblock %}
 {% block content %}
 
@@ -35,42 +35,49 @@
 
 <section class="card-panel">
   {% if orders %}
-  <div class="table-scroll">
-    <table>
-      <thead>
-        <tr>
-          <th>Date</th><th>Order #</th><th>Total</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th>
-          <th>Status</th><th>Source</th><th></th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for o in orders %}
-        <tr>
-          <td class="mono">{{ o.order_date }}</td>
-          <td>{{ o.order_number or '—' }}</td>
-          {{ order_total_cell(o) }}
-          {{ order_quick_edit_cells(o) }}
-          <td>
-            <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
-            {% if o.excluded_from_pnl %}
-              <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
-            {% endif %}
-          </td>
-          <td>{{ o.source }}</td>
-          <td class="row-actions">
-            {{ quick_edit_actions(o) }}
-            <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>
-            {% if o.status != 'reviewed' %}
-            <form method="post" action="{{ url_for('sale_mark_reviewed', order_id=o.id) }}" class="inline-form">
-              <button type="submit" class="ghost">Mark reviewed</button>
-            </form>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <form method="post" action="{{ url_for('sale_bulk_quick_update') }}">
+    <div class="bulk-save-bar">
+      <button type="submit">Save all changes</button>
+      <span class="mono">Edits to Total/Shipping/Fee/Postage/Insurance below are all saved together.</span>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th><th>Order #</th><th>Total</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th>
+            <th>Status</th><th>Source</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for o in orders %}
+          <tr>
+            <td class="mono">{{ o.order_date }}</td>
+            <td>{{ o.order_number or '—' }}</td>
+            {{ order_total_cell(o) }}
+            {{ order_quick_edit_cells(o) }}
+            <td>
+              <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>
+              {% if o.excluded_from_pnl %}
+                <span class="badge badge-excluded" title="{{ o.fulfillment_status or 'Excluded from P&amp;L' }}">Excluded</span>
+              {% endif %}
+            </td>
+            <td>{{ o.source }}</td>
+            <td class="row-actions">
+              {{ estimate_fee_action(o) }}
+              <a href="{{ url_for('sale_edit_form', order_id=o.id) }}">Edit</a>
+              {% if o.status != 'reviewed' %}
+                {{ mark_reviewed_action(o) }}
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="bulk-save-bar">
+      <button type="submit">Save all changes</button>
+    </div>
+  </form>
   {% else %}
   <p class="empty-state">No sales match these filters.</p>
   {% endif %}
