@@ -1,7 +1,7 @@
 {% macro line_item_row(li, is_template=False) %}
 <tr class="line-item-row{% if is_template %} line-item-template{% endif %}" {% if is_template %}hidden{% endif %}>
   <td><input type="hidden" name="line_item_id" value="{{ li.id if li else '' }}">
-      <input type="text" name="product_name" value="{{ li.product_name if li else '' }}" placeholder="Card name" required></td>
+      <input type="text" name="product_name" value="{{ li.product_name if li else '' }}" placeholder="Card name" {% if not is_template %}required{% endif %}></td>
   <td><input type="text" name="set_name" value="{{ li.set_name if li else '' }}" placeholder="Set"></td>
   <td><input type="text" name="card_number" value="{{ li.card_number if li else '' }}" placeholder="#"></td>
   <td><input type="text" name="condition" value="{{ li.condition if li else '' }}" placeholder="NM"></td>
