@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, quick_edit_actions %}
+{% from '_order_quick_edit_cells.html' import order_quick_edit_cells, quick_edit_actions, order_total_cell %}
 {% block title %}Sales &middot; TCG Sales Tracker{% endblock %}
 {% block content %}
 
@@ -39,7 +39,7 @@
     <table>
       <thead>
         <tr>
-          <th>Date</th><th>Order #</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th>
+          <th>Date</th><th>Order #</th><th>Total</th><th>Shipping charged</th><th>Fee</th><th>Postage</th><th>Insurance</th>
           <th>Status</th><th>Source</th><th></th>
         </tr>
       </thead>
@@ -48,6 +48,7 @@
         <tr>
           <td class="mono">{{ o.order_date }}</td>
           <td>{{ o.order_number or '—' }}</td>
+          {{ order_total_cell(o) }}
           {{ order_quick_edit_cells(o) }}
           <td>
             <span class="badge badge-{{ o.status }}">{{ o.status.replace('_', ' ') }}</span>

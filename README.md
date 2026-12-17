@@ -35,8 +35,18 @@ are *never* in the export, missing fees are instead auto-**estimated** from your
 editable anywhere. Postage and insurance are never in TCGPlayer's export either (they're your
 own cost, not theirs to report) and aren't estimated -- an order missing either is flagged
 **needs review**, with inline edit fields right on the Sales list and Dashboard so filling them
-in doesn't require opening the full sale page. Re-uploading the same export is always safe --
-orders are matched and deduplicated by order number.
+in doesn't require opening the full sale page. Each order's Total (price + shipping, what the
+buyer actually paid) is also shown there, alongside the fee/postage/insurance breakdown.
+
+Re-uploading the same export is always safe -- orders are matched and deduplicated by order
+number, and **re-importing never touches an order's price, shipping, fee, postage, insurance,
+or line items**, no matter how many times you re-upload. The one exception is fulfillment
+status: TCGPlayer's own status text for an order changes over time (e.g. "Shipped - In Transit"
+→ "Completed - Paid"), so re-importing automatically refreshes just that -- and the
+cancelled/refunded flag it drives -- without you having to hand-edit it. If you ever want to
+freeze a specific order's status (e.g. you know about a refund TCGPlayer's export hasn't caught
+up to yet), check "Lock fulfillment status" on that order's edit page and future re-imports will
+leave it alone.
 
 There's also a second importer for TCGPlayer's **pull sheet** export, which has real per-card
 product data (name, set, condition) and which order(s) each card went into, but no price. It

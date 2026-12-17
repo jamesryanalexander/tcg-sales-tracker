@@ -30,6 +30,10 @@
         <input type="text" name="tracking_number" value="{{ order.tracking_number if order else '' }}">
       </label>
       <label>
+        Value of products ($)
+        <input type="number" step="0.01" name="value_of_products" value="{{ '%.2f'|format(order.value_of_products) if order and order.value_of_products is not none else '' }}">
+      </label>
+      <label>
         Shipping charged to buyer ($)
         <input type="number" step="0.01" name="shipping_charged" value="{{ '%.2f'|format(order.shipping_charged) if order and order.shipping_charged is not none else '' }}">
       </label>
@@ -61,6 +65,10 @@
     <label class="checkline">
       <input type="checkbox" name="excluded_from_pnl" {% if order and order.excluded_from_pnl %}checked{% endif %}>
       Exclude from P&amp;L (cancelled/refunded -- still visible in Sales, just not counted)
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="fulfillment_status_locked" {% if order and order.fulfillment_status_locked %}checked{% endif %}>
+      Lock fulfillment status (ignore future CSV re-imports for this order)
     </label>
     <label>
       Notes

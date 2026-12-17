@@ -230,6 +230,7 @@ def _order_from_form(form) -> dict:
         "other_fees": _float_or_none(form.get("other_fees", "")),
         "fulfillment_status": form.get("fulfillment_status", "").strip() or None,
         "excluded_from_pnl": 1 if form.get("excluded_from_pnl") == "on" else 0,
+        "fulfillment_status_locked": 1 if form.get("fulfillment_status_locked") == "on" else 0,
         "notes": form.get("notes", "").strip() or None,
     }
 
@@ -396,13 +397,13 @@ def sale_new_form():
             "INSERT INTO orders ("
             "order_number, order_date, buyer_location, tracking_number, product_weight_oz, "
             "value_of_products, shipping_charged, marketplace_fee, postage_cost, insurance_cost, "
-            "other_fees, fulfillment_status, excluded_from_pnl, status, source, notes, "
-            "created_at, updated_at"
+            "other_fees, fulfillment_status, excluded_from_pnl, fulfillment_status_locked, "
+            "status, source, notes, created_at, updated_at"
             ") VALUES ("
             ":order_number, :order_date, :buyer_location, :tracking_number, :product_weight_oz, "
             ":value_of_products, :shipping_charged, :marketplace_fee, :postage_cost, :insurance_cost, "
-            ":other_fees, :fulfillment_status, :excluded_from_pnl, 'manual', 'manual', :notes, "
-            ":created_at, :updated_at)",
+            ":other_fees, :fulfillment_status, :excluded_from_pnl, :fulfillment_status_locked, "
+            "'manual', 'manual', :notes, :created_at, :updated_at)",
             {**order, "created_at": now, "updated_at": now},
         )
         order_id = cur.lastrowid
@@ -433,6 +434,7 @@ def sale_edit_form(order_id: int):
             "marketplace_fee_estimated=0, postage_cost=:postage_cost, "
             "insurance_cost=:insurance_cost, other_fees=:other_fees, "
             "fulfillment_status=:fulfillment_status, excluded_from_pnl=:excluded_from_pnl, "
+            "fulfillment_status_locked=:fulfillment_status_locked, "
             "notes=:notes, updated_at=:updated_at WHERE id=:id",
             {**updated, "updated_at": now, "id": order_id},
         )
@@ -707,6 +709,7 @@ def import_form():
 
         flash(
             f"Imported {counts['rows_seen']} row(s): {counts['orders_created']} order(s) created, "
+            f"{counts['orders_updated']} status update(s), "
             f"{counts['orders_skipped_duplicate']} duplicate(s) skipped, "
             f"{counts['rows_needing_review']} needing review.",
             "success",

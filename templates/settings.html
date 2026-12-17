@@ -65,7 +65,7 @@
     <div class="table-scroll">
       <table>
         <thead>
-          <tr><th>When</th><th>Type</th><th>File</th><th>Created</th><th>Dupes</th><th>Review</th></tr>
+          <tr><th>When</th><th>Type</th><th>File</th><th>Created</th><th>Updated</th><th>Dupes</th><th>Review</th></tr>
         </thead>
         <tbody>
           {% for log in import_logs %}
@@ -74,6 +74,7 @@
             <td>{{ log.import_type }}</td>
             <td class="path-cell">{{ log.filename }}</td>
             <td>{{ log.orders_created }}</td>
+            <td>{{ log.orders_updated }}</td>
             <td>{{ log.orders_skipped_duplicate }}</td>
             <td>{{ log.rows_needing_review }}</td>
           </tr>

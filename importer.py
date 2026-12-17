@@ -153,7 +153,7 @@ def map_order_row(row: Dict[str, str]) -> Dict[str, Any]:
 
 def upsert_order(
     db: sqlite3.Connection, order: Dict[str, Any], import_log_id: Optional[int]
-) -> Tuple[int, bool, str]:
+) -> Tuple[int, str, str]:
     """Canonical ingestion core -- this app's equivalent of
     collection-tracker/sync.py's upsert_items(). Fed by the CSV importer
     today; a future tcgplayer.py API sync should call this exact function
@@ -161,13 +161,51 @@ def upsert_order(
 
     Dedup is by order_number via a partial UNIQUE index (NULLs, i.e. manual
     entries with no order number, never collide). A duplicate order_number
-    is left untouched -- it does not overwrite an already-reviewed order.
+    never touches value_of_products/shipping_charged/postage_cost/
+    insurance_cost/marketplace_fee -- those stay exactly as already stored,
+    so a manually-corrected number is never clobbered by a stale re-import.
+    The one exception is fulfillment_status/excluded_from_pnl: TCGPlayer
+    order statuses change between exports ("Shipped" -> "Completed - Paid"),
+    so if the order isn't locked (see fulfillment_status_locked) and the
+    status actually changed, this refreshes just those two fields (plus the
+    recomputed workflow `status`) -- see app.py's sale_form.html checkbox
+    for how a user opts a specific order out of this.
 
-    Returns (order_id, created, status) -- status reflects whether a fee
-    estimate was applied internally, which the caller's own copy of `order`
-    wouldn't otherwise see (this function works on its own copy)."""
+    Returns (order_id, action, status) where action is "created" / "updated"
+    (an existing order's fulfillment status was refreshed) / "skipped" (an
+    exact duplicate, or a locked order whose status didn't need touching)."""
     now = db_module.now_iso()
     order = dict(order)  # don't mutate caller's dict
+
+    if order.get("order_number"):
+        existing = db.execute(
+            "SELECT * FROM orders WHERE order_number = ?", (order["order_number"],)
+        ).fetchone()
+        if existing is not None:
+            if existing["fulfillment_status_locked"]:
+                return existing["id"], "skipped", existing["status"]
+            new_fulfillment = order.get("fulfillment_status")
+            new_excluded = order.get("excluded_from_pnl", 0)
+            if (
+                new_fulfillment == existing["fulfillment_status"]
+                and new_excluded == existing["excluded_from_pnl"]
+            ):
+                return existing["id"], "skipped", existing["status"]
+            if new_excluded:
+                # Nothing to reconcile on a cancelled/refunded order.
+                new_status = "manual"
+            else:
+                needs_review = any(
+                    existing[f] is None
+                    for f in ("marketplace_fee", "postage_cost", "shipping_charged")
+                )
+                new_status = "needs_review" if needs_review else "manual"
+            db.execute(
+                "UPDATE orders SET fulfillment_status=?, excluded_from_pnl=?, status=?, "
+                "updated_at=? WHERE id=?",
+                (new_fulfillment, new_excluded, new_status, now, existing["id"]),
+            )
+            return existing["id"], "updated", new_status
 
     # TCGPlayer's exports never include a per-order fee column, so without
     # this every single order would land in needs_review just for that.
@@ -197,13 +235,6 @@ def upsert_order(
         )
         status = "needs_review" if needs_review else "manual"
 
-    if order.get("order_number"):
-        existing = db.execute(
-            "SELECT id, status FROM orders WHERE order_number = ?", (order["order_number"],)
-        ).fetchone()
-        if existing is not None:
-            return existing["id"], False, existing["status"]
-
     cur = db.execute(
         "INSERT INTO orders ("
         "order_number, order_date, buyer_location, tracking_number, product_weight_oz, "
@@ -225,7 +256,7 @@ def upsert_order(
             "updated_at": now,
         },
     )
-    return cur.lastrowid, True, status
+    return cur.lastrowid, "created", status
 
 
 def create_placeholder_line_item(db: sqlite3.Connection, order_id: int, order: Dict[str, Any]) -> None:
@@ -280,16 +311,20 @@ def import_orders_csv(db: sqlite3.Connection, path: Path, filename: str) -> Dict
 
     rows_seen = 0
     orders_created = 0
+    orders_updated = 0
     orders_skipped_duplicate = 0
     rows_needing_review = 0
 
     for raw_row in normalized_csv_rows(path):
         rows_seen += 1
         order = map_order_row(raw_row)
-        order_id, created, status = upsert_order(db, order, import_log_id)
-        if not created:
+        order_id, action, status = upsert_order(db, order, import_log_id)
+        if action == "skipped":
             orders_skipped_duplicate += 1
             continue
+        if action == "updated":
+            orders_updated += 1
+            continue  # existing order, no placeholder line item to create
         orders_created += 1
         create_placeholder_line_item(db, order_id, order)
         if status == "needs_review":
@@ -299,7 +334,7 @@ def import_orders_csv(db: sqlite3.Connection, path: Path, filename: str) -> Dict
     counts = {
         "rows_seen": rows_seen,
         "orders_created": orders_created,
-        "orders_updated": 0,
+        "orders_updated": orders_updated,
         "orders_skipped_duplicate": orders_skipped_duplicate,
         "rows_needing_review": rows_needing_review,
     }
